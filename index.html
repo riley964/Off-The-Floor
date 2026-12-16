@@ -270,23 +270,34 @@ async function back(){
 function status(){$("sps").textContent=tok()?"Connected":"Not connected";$("conn").textContent=tok()?"Reconnect Spotify":"Connect Spotify";$("chip").className="chip"+(tok()?" on":"");$("chipt").textContent=tok()?"Spotify connected":"Connect Spotify"}
 $("conn").onclick=connect;$("chip").onclick=connect;
 $("cid").onchange=function(){CLIENT_ID=this.value.trim();localStorage.setItem("sp_cid",CLIENT_ID)};
+var ERR="";
 async function api(p,m,b){
   var t=await token();if(!t)return null;
   var r=await fetch("https://api.spotify.com/v1"+p,{method:m||"GET",headers:{Authorization:"Bearer "+t,"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});
-  return r.status==200?r.json():r.status}
+  if(r.status==200)return r.json();
+  if(r.status!=204){try{var j=await r.json();ERR=(j.error&&j.error.message)||("Error "+r.status)}catch(e){ERR="Error "+r.status}}
+  return r.status}
 async function spStart(){
   var r0=run,m=/playlist\/([A-Za-z0-9]+)/.exec(S.link);
   if(!m){$("tn").textContent="No playlist selected";$("nxn").textContent="None";return}
   r0.sp=true;r0.n=0;r0.uri="spotify:playlist:"+m[1];$("sp").hidden=true;$("nx").hidden=false;$("nxl").textContent="Next up";$("nxn").textContent="";$("nxr").textContent="";$("nxa").hidden=true;dots();
-  var d=await api("/me/player/devices"),dv=d&&d.devices&&(d.devices.filter(function(x){return x.is_active})[0]||d.devices[0]);
+  var d=await api("/me/player/devices");
+  if(typeof d=="number"){r0.sp=false;$("tn").textContent="Spotify: "+ERR;$("nxn").textContent="Error "+d;return}
+  var dv=d&&d.devices&&(d.devices.filter(function(x){return x.is_active})[0]||d.devices[0]);
   if(!dv){r0.sp=false;$("tn").textContent="No active Spotify device";$("nxn").textContent="No device found";return}
   await api("/me/player/shuffle?state=true&device_id="+dv.id,"PUT");
-  await api("/me/player/play?device_id="+dv.id,"PUT",{context_uri:r0.uri});
+  var pr=await api("/me/player/play?device_id="+dv.id,"PUT",{context_uri:r0.uri});
+  if(typeof pr=="number"&&pr>=300){r0.sp=false;$("tn").textContent="Spotify: "+ERR;$("nxn").textContent="Error "+pr;return}
   clearInterval(pt);pt=setInterval(poll,1500);poll()}
 async function poll(){
   if(!run||!run.sp)return;
   var s=await api("/me/player");
-  if(!run||!s||s===204||!s.item||!s.context||s.context.uri!=run.uri)return;
+  if(!run)return;
+  if(!s||s===204||!s.item||!s.context||s.context.uri!=run.uri){
+    run.miss=(run.miss||0)+1;
+    if(run.miss>5)$("tn").textContent=typeof s=="number"&&s!=204?"Spotify: "+ERR:"Spotify is not playing your playlist yet";
+    return}
+  run.miss=0;
   var it=s.item,im=it.album&&it.album.images&&it.album.images[0];
   if(it.id!=run.tid){run.tid=it.id;run.n++;run.sk=0;nextUp();dots()}
   run.st={rem:it.duration_ms-s.progress_ms,t:Date.now(),pl:s.is_playing,dur:it.duration_ms};$("pause").textContent=s.is_playing?"Pause":"Resume";
